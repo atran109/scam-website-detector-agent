@@ -411,9 +411,10 @@ first, never more than 40; `evaluate.py --reviewed-only` drops `reviewed_by=none
 
 No code. Run from the merged branch; record every count and dollar figure in LOG.md.
 
-- [ ] **1. Fetch:** `.venv/bin/python scripts/fetch_sources.py --days 60`. Record candidates
+- [x] **1. Fetch:** `.venv/bin/python scripts/fetch_sources.py --days 60`. Record candidates
   per source and skip counts. Downloads files from the four provider hosts only.
-- [ ] **2. First batch:** `python -m eval.dataset_v1.sample --batch 1`; commit `urls.txt` and
+- [x] **2. First batch:** `.venv/bin/python -m eval.dataset_v1.sample` (it works out the batch
+  number itself; `--batch-size` defaults to 500); commit `urls.txt` and
   `manifest.jsonl`.
 - [ ] **3. Liveness:** `make triage RUN_ID=dataset-v1 ARGS="--urls data/dataset/v1/urls.txt
   --new-only"` (selftest runs first; `--new-only` keeps earlier batches' results and checks

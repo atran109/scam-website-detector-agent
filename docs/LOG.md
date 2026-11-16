@@ -1375,3 +1375,24 @@ A review of the whole `stage-a1-dataset` branch against `main` (run before openi
   - "Reached registration" counts a fill only if the policy allowed it and the browser carried it out.
 - [limit] The judge's prompt (`classify/llm_judge.py`) also shows the URL outside an untrusted block. That code predates this branch and changing it would change cached judgments, so it is left for Stage A2. [future]
 - [limit] The three entries above this one dated 2026-11-15 lack the `HH:MM` the format asks for; the times were not recorded. They were written earlier the same day, in the order shown.
+
+## 2026-11-15 22:49 · H+? · RESULT: Stage A1 runbook step 1, provider lists downloaded
+The user ran `.venv/bin/python scripts/fetch_sources.py --days 60` on the host. It contacted the four provider hosts only; no listed site was visited. Raw files are in `data/dataset/sources/` and the parsed candidates in `data/dataset/candidates.jsonl` (both gitignored). Run from the `stage-a1-dataset` branch, before PR #2 was merged; the code is the same as the PR's.
+- Candidates per source (223,920 in total) and what was skipped:
+  - `scamsniffer` 7,696, listed 2026-09-11 to 2026-11-08. Skipped: 3 day files missing, 289 duplicate domains, 8 not a public hostname.
+  - `metamask_block` 114,652. Skipped: 6,670 duplicate domains, 146 not a public hostname.
+  - `metamask_allow` 53. Skipped: 4 duplicate domains, 2 not a public hostname.
+  - `dfpi` 773. Skipped: 172 duplicate domains, 36 rows without a website, 5 not a public hostname.
+  - `dfpi_lookalike` 50. Skipped: 4 duplicate domains.
+  - `tranco` 99,997. Skipped: 2 not a public hostname, 1 duplicate domain.
+  - `coingecko` 699 (four pages; the fifth was empty).
+- [limit] `metamask_allow` has 53 candidates against a quota of 30 live sites and `dfpi_lookalike` 50 against 10, so those two sources have little room if many of their sites are down.
+
+## 2026-11-15 23:05 · H+? · RESULT: Stage A1 runbook step 2, first batch of 500 sampled
+Ran `.venv/bin/python -m eval.dataset_v1.sample` on the host with the user's go-ahead. No network: it reads `data/dataset/candidates.jsonl` and writes `data/dataset/v1/urls.txt` (500 URLs, one per line) and `data/dataset/v1/manifest.jsonl` (the same sites with source, listing date, source note, four-digit site id and batch number). Both are committed.
+- **All 500 sites in batch 1 are DFPI.** That is the sampler's rule, not a fault: DFPI is the core source with no quota ("take all"), so it fills a batch before the other sources get a share. 773 DFPI candidates were available, so the remaining DFPI sites (773 less any dropped as conflicts) and the first sites from the other six sources come in batch 2.
+- 130 domains that appear on both a scam list and a legitimate list were left out of sampling.
+- 500 of the 4,000 liveness checks are now allocated. Nothing has been contacted yet; the liveness check (step 3) is the first step that touches a listed site and runs in Docker after `make selftest`.
+- Checked: 500 lines in each file, every line an `https://` URL, no duplicates; the raw lists and `candidates.jsonl` stay untracked.
+- **Plan corrected:** runbook step 2 said `sample --batch 1`, but the script has no `--batch` option; it reads the manifest and numbers the batch itself. Steps 1 and 2 are ticked in the plan.
+- [limit] These are the 2026-11-15 22:49 download's candidates. A later download would change the candidate file; the manifest is append-only, so sites already sampled keep their ids.
