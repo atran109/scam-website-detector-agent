@@ -1457,3 +1457,16 @@ With the user's go-ahead (they wrote "do stage 4"; I took it as batch 4, since r
   - Total 444 live: 289 from scam lists, 155 from legitimate lists.
 - All four legitimate sources are now full. The capture step takes only up to each quota, so the few extra live legitimate sites are simply not captured.
 - **Estimate, not a result:** the two open scam quotas need about 85 ScamSniffer and 260 blocklist checks, so one more batch of about 350, ending near 2,350 of the 4,000 checks.
+
+## 2026-11-15 23:44 · H+? · RESULT: Stage A1 runbook steps 2 and 3, batch 5 sampled and checked
+With the user's go-ahead. Selftest passed 50 of 50 before any site was contacted; only the 184 new sites were checked.
+- **Batch 5 is site ids 2001 to 2184** (committed as 69744d3): 80 ScamSniffer, 104 MetaMask blocklist. Smaller than 500 because the sampler asks for (live sites still needed) × (checks allowed per live site, 4 for both sources) and the legitimate sources were full.
+- **Batch 5 statuses:** live 43, dns_failure 74, http_error 35, suspended 15, challenge_blocked 7, empty 3, timeout 3, tls_error 2, connection_error 1, parked 1.
+- **Live sites per source after 2,184 checks** (live / checked, against the quota):
+  - `dfpi` 85 / 766, finished
+  - `scamsniffer` 203 / 845, quota 200, **met**
+  - `metamask_block` 44 / 343, quota 50, short 6
+  - `coingecko` 61 / 80, `tranco` 52 / 88, `metamask_allow` 31 / 48, `dfpi_lookalike` 11 / 14: all **met**
+  - Total 487 live. Capped at each quota, **479 sites are eligible for capture** (`sample --capture-ids`), under the 500-capture cap.
+- The blocklist did better than its 10% average this batch (20 of 104, 19%), so it ended 6 short instead of the roughly 16 I predicted.
+- [limit] Stopping here would leave the MetaMask blocklist at 44 of 50. One more small batch (24 checks at 4 per site) would likely find only 2 to 5.
