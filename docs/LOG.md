@@ -1425,3 +1425,19 @@ With the user's go-ahead: `.venv/bin/python -m eval.dataset_v1.sample` (local, n
   - Total 162 live, against about 450 wanted.
 - **Estimate, not a result:** at these rates the open quotas need roughly 1,250 more checks (about 650 for ScamSniffer, 400 for the MetaMask blocklist, 200 for the legitimate sources), so two or three more batches and about 2,250 of the 4,000 checks in all. The rates rest on small counts, the MetaMask blocklist's above all (4 of 36).
 - [limit] `metamask_allow` has 44 candidates left and needs 25 more live sites at a 56% rate, so it may end a little short of 30. The blocklist carries no dates, and its 11% live rate suggests many entries are old.
+
+## 2026-11-15 23:14 · H+? · RESULT: Stage A1 runbook steps 2 and 3, batch 3 sampled and checked
+With the user's go-ahead, the same two commands as batch 2. Selftest passed 50 of 50 before any site was contacted; only the 500 new sites were checked.
+- **Batch 3 is site ids 1001 to 1500** (committed as 282610d): 312 ScamSniffer, 86 MetaMask blocklist, 37 CoinGecko, 37 Tranco, 20 MetaMask allowlist, 8 DFPI lookalikes. No DFPI, because that list is used up.
+- **Batch 3 statuses:** live 140, dns_failure 213, http_error 81, suspended 21, challenge_blocked 16, timeout 11, geo_blocked 8, empty 5, tls_error 5.
+- **Live sites per source after 1,500 checks** (live / checked, against the quota):
+  - `dfpi` 85 / 766, finished
+  - `scamsniffer` 104 / 459 (23%), quota 200
+  - `metamask_block` 13 / 122 (11%), quota 50
+  - `coingecko` 46 / 58 (79%), quota 60
+  - `tranco` 29 / 55 (53%), quota 50
+  - `metamask_allow` 17 / 29 (59%), quota 30
+  - `dfpi_lookalike` 8 / 11 (73%), quota 10
+  - Total 302 live: 202 from scam lists, 100 from legitimate lists.
+- **Estimate, not a result:** the open quotas need about 850 more checks (roughly 420 ScamSniffer, 340 MetaMask blocklist, 90 across the legitimate sources), so two more batches and about 2,400 of the 4,000 checks in all.
+- [limit] `metamask_allow` has at most 24 candidates left and needs 13 more live sites at 59%, so it should land at or just under 30. The live rates held steady from batch 2 to batch 3 (ScamSniffer 25% then 21%, blocklist 11% then 10%), which makes the estimate more trustworthy than it was.
