@@ -1408,3 +1408,20 @@ Ran `make triage RUN_ID=dataset-v1 ARGS="--urls data/dataset/v1/urls.txt --new-o
 - **64 live is 13% of the batch**, inside the 40 to 80 that DESIGN §8.1 expected for DFPI and above the plan's stop-and-ask line of 20. 77% of the domains are gone entirely, which fits a list of complaints that can be years old.
 - 500 of 4,000 liveness checks are used. Batch 2 has not been sampled.
 - [limit] One request per site from one network at one time. A site that was briefly down, or that blocks this network, counts as not live; the 23 challenge pages are not captured.
+
+## 2026-11-15 23:02 · H+? · RESULT: Stage A1 runbook steps 2 and 3 again, batch 2 sampled and checked
+With the user's go-ahead: `.venv/bin/python -m eval.dataset_v1.sample` (local, no network), then `make triage RUN_ID=dataset-v1 ARGS="--urls data/dataset/v1/urls.txt --new-only"` in Docker. Selftest passed 50 of 50 again before any site was contacted.
+- **Batch 2 is site ids 0501 to 1000**, appended to `urls.txt` and `manifest.jsonl` (committed as c31a911); no earlier line changed. It holds 266 DFPI (the rest of that list: 766 sampled in all, 7 of the 773 candidates were dropped as conflicts), 147 ScamSniffer, 36 MetaMask blocklist, 21 CoinGecko, 18 Tranco, 9 MetaMask allowlist and 3 DFPI lookalikes.
+- **`--new-only` worked as designed:** only the 500 new sites were contacted, and batch 1's 500 results are unchanged (still 64 live).
+- **Batch 2 statuses:** live 98, dns_failure 313, http_error 33, challenge_blocked 22, tls_error 10, suspended 8, timeout 7, geo_blocked 4, empty 3, parked 1, connection_error 1.
+- **Live sites per source after 1,000 checks** (live / checked, against the quota):
+  - `dfpi` 85 / 766 (11%), quota "all". DFPI is finished; 85 is just above the 40 to 80 DESIGN §8.1 expected.
+  - `scamsniffer` 37 / 147 (25%), quota 200
+  - `metamask_block` 4 / 36 (11%), quota 50
+  - `coingecko` 20 / 21 (95%), quota 60
+  - `tranco` 10 / 18 (56%), quota 50
+  - `metamask_allow` 5 / 9 (56%), quota 30
+  - `dfpi_lookalike` 1 / 3 (33%), quota 10
+  - Total 162 live, against about 450 wanted.
+- **Estimate, not a result:** at these rates the open quotas need roughly 1,250 more checks (about 650 for ScamSniffer, 400 for the MetaMask blocklist, 200 for the legitimate sources), so two or three more batches and about 2,250 of the 4,000 checks in all. The rates rest on small counts, the MetaMask blocklist's above all (4 of 36).
+- [limit] `metamask_allow` has 44 candidates left and needs 25 more live sites at a 56% rate, so it may end a little short of 30. The blocklist carries no dates, and its 11% live rate suggests many entries are old.
