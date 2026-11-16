@@ -1506,3 +1506,8 @@ Runbook step 4, fourth capture run (14:13 to 16:49): the 280 sites still missing
 - Records kept in `runs/dataset-v1/` (gitignored): `capture-attempt1.jsonl` to `capture-attempt3.jsonl`, `capture-attempt4.log`, and the merged `capture.jsonl`.
 - **To decide with the user:** recapture the 120 blocked sites (and retry the timeouts and crashes) from the unfiltered network, and not run further visits from the filtered one. [limit] A day will have passed since the liveness check, so some of those sites will be gone.
 - [future] A check before a run that a known-good hostname does not resolve to a known block-page address, so a filtered network is caught before hundreds of sites are spent on it.
+
+## 2026-11-16 16:52 · H+? · DECISION: recapture the blocked sites from the home network
+The user's choice, over going on with the 341 genuine captures: the 138 sites without a genuine saved page (120 blocked by the DNS filter, 4 of them with a block page saved; 8 site timeouts; 10 crashes, load failures or empty saves) will be recaptured later from the home network (gateway 192.168.0.1). No site visits from the filtered network until then, and no paid step (classify, label) before capture is complete. The ids are in `runs/dataset-v1/recapture_ids.txt` (gitignored).
+- Rejected [alt]: continue with 341, which leaves ScamSniffer at 109 of 200.
+- Before that run: confirm the Mac's gateway is 192.168.0.1 and that no hostname in the egress log resolves to 208.91.112.55 afterwards.
