@@ -1441,3 +1441,19 @@ With the user's go-ahead, the same two commands as batch 2. Selftest passed 50 o
   - Total 302 live: 202 from scam lists, 100 from legitimate lists.
 - **Estimate, not a result:** the open quotas need about 850 more checks (roughly 420 ScamSniffer, 340 MetaMask blocklist, 90 across the legitimate sources), so two more batches and about 2,400 of the 4,000 checks in all.
 - [limit] `metamask_allow` has at most 24 candidates left and needs 13 more live sites at 59%, so it should land at or just under 30. The live rates held steady from batch 2 to batch 3 (ScamSniffer 25% then 21%, blocklist 11% then 10%), which makes the estimate more trustworthy than it was.
+
+## 2026-11-15 23:40 · H+? · RESULT: Stage A1 runbook steps 2 and 3, batch 4 sampled and checked
+With the user's go-ahead (they wrote "do stage 4"; I took it as batch 4, since runbook step 4, capture, comes after the sampling loop, and said so). Same two commands as before. Selftest passed 50 of 50 before any site was contacted; only the 500 new sites were checked.
+- **Batch 4 is site ids 1501 to 2000** (committed as 2c1a22e): 306 ScamSniffer, 117 MetaMask blocklist, 33 Tranco, 22 CoinGecko, 19 MetaMask allowlist, 3 DFPI lookalikes.
+- **Batch 4 statuses:** live 142, dns_failure 197, http_error 86, suspended 24, geo_blocked 16, challenge_blocked 13, timeout 7, tls_error 6, empty 6, parked 2, connection_error 1.
+- **Live sites per source after 2,000 checks** (live / checked, against the quota):
+  - `dfpi` 85 / 766, finished
+  - `scamsniffer` 180 / 765 (24%), quota 200, short 20
+  - `metamask_block` 24 / 239 (10%), quota 50, short 26
+  - `coingecko` 61 / 80, quota 60, **met**
+  - `tranco` 52 / 88, quota 50, **met**
+  - `metamask_allow` 31 / 48, quota 30, **met**
+  - `dfpi_lookalike` 11 / 14, quota 10, **met**
+  - Total 444 live: 289 from scam lists, 155 from legitimate lists.
+- All four legitimate sources are now full. The capture step takes only up to each quota, so the few extra live legitimate sites are simply not captured.
+- **Estimate, not a result:** the two open scam quotas need about 85 ScamSniffer and 260 blocklist checks, so one more batch of about 350, ending near 2,350 of the 4,000 checks.
