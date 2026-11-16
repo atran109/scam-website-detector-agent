@@ -1487,3 +1487,22 @@ Runbook step 4 (capture of the 479 live sites, with the user's go-ahead) hit a r
 - **Rejected [alt]:** a bigger `/tmp` (moves the limit, and tmpfs counts against the memory cap); turning tracing off for capture (drops saved evidence to work around a resource limit); retry without groups (each crash would still fail every remaining site first).
 - [future] Lower concurrency for sources known to be heavy (Tranco), or a per-context memory guard, would avoid the crash instead of recovering from it. Not done: recovery is enough for a 479-site run.
 - State now: 209 of the 479 sites are captured (137 + 27 + 45); 270 remain.
+
+## 2026-11-16 16:50 · H+? · RESULT + FINDING: capture finished with the fix, but a network DNS filter blocked 120 sites
+Runbook step 4, fourth capture run (14:13 to 16:49): the 280 sites still missing, with the grouped and retrying `run_capture_only` (fba96bd). Selftest 50/50 first. Step 4 is **not complete**; this entry says why.
+- **The fix worked.** One browser died again during the first pass. It cost 48 sites, not everything after it, and all 48 were retried alone ("retrying 48 browser-loss sites in fresh isolated browsers").
+- **Crash cause settled: memory.** The crawler container's `/sys/fs/cgroup/memory.events` read `oom 3, oom_kill 1` during this run: the kernel killed a process for passing the 4 GB limit. This replaces "1 GB /tmp or 4 GB memory, unknown" in the 2026-11-16 PROBLEM entry above.
+- **New problem, a frozen browser [limit]:** during the retries the browser for site 1975 (vidaextra.com) spun at full CPU and stopped answering. The run made no progress from about 15:38 to 16:46. The per-site timeout fired, but the code then waits without a time limit for that browser to close its page and itself. I killed that one Chromium process inside the container by hand (`kill -9`, the run's own child process) and the run went on. Not fixed in code. [future] A time limit on closing a context and a browser, abandoning one that does not answer.
+- **Finding: the Mac changed networks mid-day, and the new network filters DNS.** The liveness checks (2026-11-15 night) and the first two capture attempts ran on a network whose gateway is 192.168.0.1. From 19:10 UTC (14:10 local) the egress log shows 134 hostnames resolving to **208.91.112.55**, the address of Fortinet's "Secure DNS Service Portal" block page; the Mac's gateway is now 10.37.0.1 and its DNS server 10.1.1.10. That network answers lookups of domains it classes as malicious with its own block page.
+  - **120 dataset sites were blocked this way**: 116 failed in Chromium with `ERR_CERT_AUTHORITY_INVALID` (the block page's certificate does not match the site), and **4 saved the block page as if it were the site** (1081, 1602, 1814, 1868: page title "Fortinet Secure DNS Service Portal"). Those 4 snapshots are wrong evidence and must be recaptured before anything judges them.
+  - Hit hardest: ScamSniffer (88 of its 200) and the MetaMask blocklist (23 of 44), as a phishing filter would. Also 4 CoinGecko, 2 MetaMask allowlist and 1 Tranco site.
+  - The egress proxy, selftest and sandbox all behaved as designed; the filter sits outside the container, in the network's DNS. Selftest cannot see it: it checks what the container may reach, not whether answers are genuine.
+- **Where capture stands (479 sites):**
+  - 341 have a genuine saved landing page.
+  - 120 were blocked by the DNS filter (4 of them with a block page saved).
+  - 8 hit the per-site timeout (0969, 0971, 1399, 1460, 1693, 1942, 1975, 1979).
+  - 5 "Page crashed" in the renderer, 2 page-load timeouts, 1 TLS protocol error; 2 more loaded but saved no snapshot.
+  - By source, genuine or not: dfpi 83/85, scamsniffer 109/200, metamask_block 20/44, coingecko 52/60, tranco 45/50, metamask_allow 27/30, dfpi_lookalike 9/10.
+- Records kept in `runs/dataset-v1/` (gitignored): `capture-attempt1.jsonl` to `capture-attempt3.jsonl`, `capture-attempt4.log`, and the merged `capture.jsonl`.
+- **To decide with the user:** recapture the 120 blocked sites (and retry the timeouts and crashes) from the unfiltered network, and not run further visits from the filtered one. [limit] A day will have passed since the liveness check, so some of those sites will be gone.
+- [future] A check before a run that a known-good hostname does not resolve to a known block-page address, so a filtered network is caught before hundreds of sites are spent on it.
