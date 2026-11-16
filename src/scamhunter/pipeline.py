@@ -1072,6 +1072,32 @@ async def run_pipeline(
     return [results[s.site_id] for s in sites if s.site_id in results]
 
 
+CAPTURE_GROUP_SIZE = 50  # sites per browser in a capture-only run
+
+
+def capture_groups(sites: list[Site], size: int) -> list[list[Site]]:
+    """The sites in order, cut into groups of at most `size`. Each group gets its own browser,
+    so a browser crash costs at most the rest of one group."""
+    return [sites[i : i + size] for i in range(0, len(sites), size)]
+
+
+def capture_row_lost(row: dict[str, object]) -> bool:
+    """Whether the shared browser died under this site: it failed outright, or it was mid-load
+    and its notes say so. Such a site says nothing about itself and is tried again."""
+    notes = row.get("notes")
+    texts = [str(row.get("error", "")), *(notes if isinstance(notes, list) else [])]
+    return any("TargetClosedError" in t or "browser has been closed" in t for t in texts)
+
+
+def merge_capture_rows(
+    existing: list[dict[str, object]], new: list[dict[str, object]]
+) -> list[dict[str, object]]:
+    """Rows of earlier runs, with this run's rows replacing those of the same site, in site-id
+    order. A rerun of some sites then leaves capture.jsonl describing the whole run."""
+    by_id = {str(r["site_id"]): r for r in existing} | {str(r["site_id"]): r for r in new}
+    return [by_id[site_id] for site_id in sorted(by_id)]
+
+
 async def run_capture_only(
     settings: Settings,
     sites: list[Site],
@@ -1082,62 +1108,87 @@ async def run_capture_only(
 ) -> list[dict[str, object]]:
     """Evidence only: for each site triage called live, load the landing page (desktop, plus the
     mobile retry for an empty shell) and save snapshot, HTML, text and network log. No clicks, no
-    navigation agent, no model calls, no Wayback, no verdicts. Needs triage.jsonl in the run dir."""
+    navigation agent, no model calls, no Wayback, no verdicts. Needs triage.jsonl in the run dir.
+
+    Sites go through in groups of CAPTURE_GROUP_SIZE, each group in a fresh browser. A site whose
+    browser died under it is tried once more, alone in a browser of its own (LOG 2026-11-16: one
+    shared browser for 479 sites crashed twice on a run of heavy pages, and every later site
+    failed against the dead browser)."""
     proxy = require_egress_proxy()
     triage = load_triage(run_dir / "triage.jsonl")
     todo = [s for s in sites if s.site_id in triage and triage[s.site_id].status == SiteStatus.LIVE]
     print(f"{len(todo)} live sites to capture (landing only, no clicks, no model calls)")
-    semaphore = asyncio.Semaphore(settings.run.concurrency)
-    rows: list[dict[str, object]] = []
+    rows: dict[str, dict[str, object]] = {}
+    # The context needs an LLM client by type; nothing here ever calls it.
+    llm = LLMClient(settings.llm.gateway_url)
+    ctx = RunContext(
+        settings=settings,
+        run_dir=run_dir,
+        llm=llm,
+        proxy=proxy,
+        settle_ms=settle_ms,
+        force_mobile=force_mobile,
+    )
+
+    async def one(site: Site, semaphore: asyncio.Semaphore) -> None:
+        started = datetime.now(UTC)
+        site_dir = ctx.site_dir(site)
+        if site_dir.exists():
+            shutil.rmtree(site_dir)
+        site_dir.mkdir(parents=True)
+        row: dict[str, object] = {"site_id": site.site_id, "url": site.url}
+        async with semaphore:
+            try:
+                cap = await asyncio.wait_for(
+                    capture_site(ctx, site, triage[site.site_id], click_interstitial=False),
+                    timeout=settings.run.site_timeout_s,
+                )
+                (site_dir / "capture.json").write_text(
+                    json.dumps({"notes": cap.notes, "partial": cap.partial})
+                )
+                row |= {
+                    "loaded": cap.loaded,
+                    "snapshots": len(cap.snapshots),
+                    "notes": cap.notes,
+                }
+            except TimeoutError:
+                row["error"] = "site timeout"
+            except Exception as exc:  # noqa: BLE001 - one site never crashes the run
+                row["error"] = f"{type(exc).__name__}: {exc}"
+        row["seconds"] = round((datetime.now(UTC) - started).total_seconds(), 1)
+        rows[site.site_id] = row
+        print(f"  {site.site_id} {row}", flush=True)
+
     async with async_playwright() as pw:
-        browser = await launch_browser(pw, proxy)
-        # The context needs an LLM client by type; nothing here ever calls it.
-        llm = LLMClient(settings.llm.gateway_url)
-        ctx = RunContext(
-            settings=settings,
-            run_dir=run_dir,
-            llm=llm,
-            proxy=proxy,
-            browser=browser,
-            settle_ms=settle_ms,
-            force_mobile=force_mobile,
-        )
 
-        async def one(site: Site) -> None:
-            started = datetime.now(UTC)
-            site_dir = ctx.site_dir(site)
-            if site_dir.exists():
-                shutil.rmtree(site_dir)
-            site_dir.mkdir(parents=True)
-            row: dict[str, object] = {"site_id": site.site_id, "url": site.url}
-            async with semaphore:
+        async def run_group(group: list[Site], concurrency: int) -> None:
+            ctx.browser = await launch_browser(pw, proxy)
+            semaphore = asyncio.Semaphore(concurrency)
+            try:
+                await asyncio.gather(*(one(s, semaphore) for s in group))
+            finally:
                 try:
-                    cap = await asyncio.wait_for(
-                        capture_site(ctx, site, triage[site.site_id], click_interstitial=False),
-                        timeout=settings.run.site_timeout_s,
-                    )
-                    (site_dir / "capture.json").write_text(
-                        json.dumps({"notes": cap.notes, "partial": cap.partial})
-                    )
-                    row |= {
-                        "loaded": cap.loaded,
-                        "snapshots": len(cap.snapshots),
-                        "notes": cap.notes,
-                    }
-                except TimeoutError:
-                    row["error"] = "site timeout"
-                except Exception as exc:  # noqa: BLE001 - one site never crashes the run
-                    row["error"] = f"{type(exc).__name__}: {exc}"
-            row["seconds"] = round((datetime.now(UTC) - started).total_seconds(), 1)
-            rows.append(row)
-            print(f"  {site.site_id} {row}", flush=True)
+                    await ctx.browser.close()
+                except PlaywrightError:
+                    pass  # already dead
 
-        await asyncio.gather(*(one(s) for s in todo))
-        await browser.close()
-    await ctx.llm.aclose()
-    (run_dir / "capture.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        for group in capture_groups(todo, CAPTURE_GROUP_SIZE):
+            await run_group(group, settings.run.concurrency)
+        lost = [s for s in todo if capture_row_lost(rows[s.site_id])]
+        if lost:
+            print(f"retrying {len(lost)} browser-loss sites in fresh isolated browsers", flush=True)
+        for site in lost:
+            await run_group([site], 1)
+            rows[site.site_id]["retried_after_browser_loss"] = True
+    await llm.aclose()
+
+    ordered = [rows[s.site_id] for s in todo]
+    out = run_dir / "capture.jsonl"
+    earlier = [json.loads(x) for x in out.read_text().splitlines() if x] if out.exists() else []
+    merged = merge_capture_rows(earlier, ordered)
+    out.write_text("".join(json.dumps(r) + "\n" for r in merged))
     check_visited(len(todo), count_visited(run_dir, todo))
-    return rows
+    return ordered
 
 
 def original_triage(run_dir: Path) -> dict[str, TriageResult]:
