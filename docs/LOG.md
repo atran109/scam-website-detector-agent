@@ -1396,3 +1396,15 @@ Ran `.venv/bin/python -m eval.dataset_v1.sample` on the host with the user's go-
 - Checked: 500 lines in each file, every line an `https://` URL, no duplicates; the raw lists and `candidates.jsonl` stay untracked.
 - **Plan corrected:** runbook step 2 said `sample --batch 1`, but the script has no `--batch` option; it reads the manifest and numbers the batch itself. Steps 1 and 2 are ticked in the plan.
 - [limit] These are the 2026-11-15 22:49 download's candidates. A later download would change the candidate file; the manifest is append-only, so sites already sampled keep their ids.
+
+## 2026-11-15 22:55 · H+? · RESULT: Stage A1 runbook step 3, liveness check of batch 1 (500 DFPI sites)
+Ran `make triage RUN_ID=dataset-v1 ARGS="--urls data/dataset/v1/urls.txt --new-only"` with the user's go-ahead. Docker Desktop was not running; I started it. The command built the image, ran selftest, then made one light request per site through the egress proxy. First step to contact listed sites; all of it inside the container.
+- **Selftest: 50 of 50 checks passed** before any site was contacted (read-only filesystem, non-root, no API key in the crawler, proxy denies the home router at 192.168.0.1, cloud metadata, loopback and internal services).
+- **Results for the 500 DFPI sites** (`runs/dataset-v1/triage.jsonl`, gitignored):
+  - `live` 64
+  - `dns_failure` 385 (the domain no longer resolves)
+  - `challenge_blocked` 23 (a bot-check page answered)
+  - `http_error` 10, `tls_error` 6, `timeout` 5, `parked` 3, `empty` 2, `suspended` 1, `connection_error` 1
+- **64 live is 13% of the batch**, inside the 40 to 80 that DESIGN §8.1 expected for DFPI and above the plan's stop-and-ask line of 20. 77% of the domains are gone entirely, which fits a list of complaints that can be years old.
+- 500 of 4,000 liveness checks are used. Batch 2 has not been sampled.
+- [limit] One request per site from one network at one time. A site that was briefly down, or that blocks this network, counts as not live; the 23 challenge pages are not captured.
