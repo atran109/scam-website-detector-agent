@@ -1375,3 +1375,161 @@ A review of the whole `stage-a1-dataset` branch against `main` (run before openi
   - "Reached registration" counts a fill only if the policy allowed it and the browser carried it out.
 - [limit] The judge's prompt (`classify/llm_judge.py`) also shows the URL outside an untrusted block. That code predates this branch and changing it would change cached judgments, so it is left for Stage A2. [future]
 - [limit] The three entries above this one dated 2026-11-15 lack the `HH:MM` the format asks for; the times were not recorded. They were written earlier the same day, in the order shown.
+
+## 2026-11-15 22:49 · H+? · RESULT: Stage A1 runbook step 1, provider lists downloaded
+The user ran `.venv/bin/python scripts/fetch_sources.py --days 60` on the host. It contacted the four provider hosts only; no listed site was visited. Raw files are in `data/dataset/sources/` and the parsed candidates in `data/dataset/candidates.jsonl` (both gitignored). Run from the `stage-a1-dataset` branch, before PR #2 was merged; the code is the same as the PR's.
+- Candidates per source (223,920 in total) and what was skipped:
+  - `scamsniffer` 7,696, listed 2026-09-11 to 2026-11-08. Skipped: 3 day files missing, 289 duplicate domains, 8 not a public hostname.
+  - `metamask_block` 114,652. Skipped: 6,670 duplicate domains, 146 not a public hostname.
+  - `metamask_allow` 53. Skipped: 4 duplicate domains, 2 not a public hostname.
+  - `dfpi` 773. Skipped: 172 duplicate domains, 36 rows without a website, 5 not a public hostname.
+  - `dfpi_lookalike` 50. Skipped: 4 duplicate domains.
+  - `tranco` 99,997. Skipped: 2 not a public hostname, 1 duplicate domain.
+  - `coingecko` 699 (four pages; the fifth was empty).
+- [limit] `metamask_allow` has 53 candidates against a quota of 30 live sites and `dfpi_lookalike` 50 against 10, so those two sources have little room if many of their sites are down.
+
+## 2026-11-15 23:05 · H+? · RESULT: Stage A1 runbook step 2, first batch of 500 sampled
+Ran `.venv/bin/python -m eval.dataset_v1.sample` on the host with the user's go-ahead. No network: it reads `data/dataset/candidates.jsonl` and writes `data/dataset/v1/urls.txt` (500 URLs, one per line) and `data/dataset/v1/manifest.jsonl` (the same sites with source, listing date, source note, four-digit site id and batch number). Both are committed.
+- **All 500 sites in batch 1 are DFPI.** That is the sampler's rule, not a fault: DFPI is the core source with no quota ("take all"), so it fills a batch before the other sources get a share. 773 DFPI candidates were available, so the remaining DFPI sites (773 less any dropped as conflicts) and the first sites from the other six sources come in batch 2.
+- 130 domains that appear on both a scam list and a legitimate list were left out of sampling.
+- 500 of the 4,000 liveness checks are now allocated. Nothing has been contacted yet; the liveness check (step 3) is the first step that touches a listed site and runs in Docker after `make selftest`.
+- Checked: 500 lines in each file, every line an `https://` URL, no duplicates; the raw lists and `candidates.jsonl` stay untracked.
+- **Plan corrected:** runbook step 2 said `sample --batch 1`, but the script has no `--batch` option; it reads the manifest and numbers the batch itself. Steps 1 and 2 are ticked in the plan.
+- [limit] These are the 2026-11-15 22:49 download's candidates. A later download would change the candidate file; the manifest is append-only, so sites already sampled keep their ids.
+
+## 2026-11-15 22:55 · H+? · RESULT: Stage A1 runbook step 3, liveness check of batch 1 (500 DFPI sites)
+Ran `make triage RUN_ID=dataset-v1 ARGS="--urls data/dataset/v1/urls.txt --new-only"` with the user's go-ahead. Docker Desktop was not running; I started it. The command built the image, ran selftest, then made one light request per site through the egress proxy. First step to contact listed sites; all of it inside the container.
+- **Selftest: 50 of 50 checks passed** before any site was contacted (read-only filesystem, non-root, no API key in the crawler, proxy denies the home router at 192.168.0.1, cloud metadata, loopback and internal services).
+- **Results for the 500 DFPI sites** (`runs/dataset-v1/triage.jsonl`, gitignored):
+  - `live` 64
+  - `dns_failure` 385 (the domain no longer resolves)
+  - `challenge_blocked` 23 (a bot-check page answered)
+  - `http_error` 10, `tls_error` 6, `timeout` 5, `parked` 3, `empty` 2, `suspended` 1, `connection_error` 1
+- **64 live is 13% of the batch**, inside the 40 to 80 that DESIGN §8.1 expected for DFPI and above the plan's stop-and-ask line of 20. 77% of the domains are gone entirely, which fits a list of complaints that can be years old.
+- 500 of 4,000 liveness checks are used. Batch 2 has not been sampled.
+- [limit] One request per site from one network at one time. A site that was briefly down, or that blocks this network, counts as not live; the 23 challenge pages are not captured.
+
+## 2026-11-15 23:02 · H+? · RESULT: Stage A1 runbook steps 2 and 3 again, batch 2 sampled and checked
+With the user's go-ahead: `.venv/bin/python -m eval.dataset_v1.sample` (local, no network), then `make triage RUN_ID=dataset-v1 ARGS="--urls data/dataset/v1/urls.txt --new-only"` in Docker. Selftest passed 50 of 50 again before any site was contacted.
+- **Batch 2 is site ids 0501 to 1000**, appended to `urls.txt` and `manifest.jsonl` (committed as c31a911); no earlier line changed. It holds 266 DFPI (the rest of that list: 766 sampled in all, 7 of the 773 candidates were dropped as conflicts), 147 ScamSniffer, 36 MetaMask blocklist, 21 CoinGecko, 18 Tranco, 9 MetaMask allowlist and 3 DFPI lookalikes.
+- **`--new-only` worked as designed:** only the 500 new sites were contacted, and batch 1's 500 results are unchanged (still 64 live).
+- **Batch 2 statuses:** live 98, dns_failure 313, http_error 33, challenge_blocked 22, tls_error 10, suspended 8, timeout 7, geo_blocked 4, empty 3, parked 1, connection_error 1.
+- **Live sites per source after 1,000 checks** (live / checked, against the quota):
+  - `dfpi` 85 / 766 (11%), quota "all". DFPI is finished; 85 is just above the 40 to 80 DESIGN §8.1 expected.
+  - `scamsniffer` 37 / 147 (25%), quota 200
+  - `metamask_block` 4 / 36 (11%), quota 50
+  - `coingecko` 20 / 21 (95%), quota 60
+  - `tranco` 10 / 18 (56%), quota 50
+  - `metamask_allow` 5 / 9 (56%), quota 30
+  - `dfpi_lookalike` 1 / 3 (33%), quota 10
+  - Total 162 live, against about 450 wanted.
+- **Estimate, not a result:** at these rates the open quotas need roughly 1,250 more checks (about 650 for ScamSniffer, 400 for the MetaMask blocklist, 200 for the legitimate sources), so two or three more batches and about 2,250 of the 4,000 checks in all. The rates rest on small counts, the MetaMask blocklist's above all (4 of 36).
+- [limit] `metamask_allow` has 44 candidates left and needs 25 more live sites at a 56% rate, so it may end a little short of 30. The blocklist carries no dates, and its 11% live rate suggests many entries are old.
+
+## 2026-11-15 23:14 · H+? · RESULT: Stage A1 runbook steps 2 and 3, batch 3 sampled and checked
+With the user's go-ahead, the same two commands as batch 2. Selftest passed 50 of 50 before any site was contacted; only the 500 new sites were checked.
+- **Batch 3 is site ids 1001 to 1500** (committed as 282610d): 312 ScamSniffer, 86 MetaMask blocklist, 37 CoinGecko, 37 Tranco, 20 MetaMask allowlist, 8 DFPI lookalikes. No DFPI, because that list is used up.
+- **Batch 3 statuses:** live 140, dns_failure 213, http_error 81, suspended 21, challenge_blocked 16, timeout 11, geo_blocked 8, empty 5, tls_error 5.
+- **Live sites per source after 1,500 checks** (live / checked, against the quota):
+  - `dfpi` 85 / 766, finished
+  - `scamsniffer` 104 / 459 (23%), quota 200
+  - `metamask_block` 13 / 122 (11%), quota 50
+  - `coingecko` 46 / 58 (79%), quota 60
+  - `tranco` 29 / 55 (53%), quota 50
+  - `metamask_allow` 17 / 29 (59%), quota 30
+  - `dfpi_lookalike` 8 / 11 (73%), quota 10
+  - Total 302 live: 202 from scam lists, 100 from legitimate lists.
+- **Estimate, not a result:** the open quotas need about 850 more checks (roughly 420 ScamSniffer, 340 MetaMask blocklist, 90 across the legitimate sources), so two more batches and about 2,400 of the 4,000 checks in all.
+- [limit] `metamask_allow` has at most 24 candidates left and needs 13 more live sites at 59%, so it should land at or just under 30. The live rates held steady from batch 2 to batch 3 (ScamSniffer 25% then 21%, blocklist 11% then 10%), which makes the estimate more trustworthy than it was.
+
+## 2026-11-15 23:40 · H+? · RESULT: Stage A1 runbook steps 2 and 3, batch 4 sampled and checked
+With the user's go-ahead (they wrote "do stage 4"; I took it as batch 4, since runbook step 4, capture, comes after the sampling loop, and said so). Same two commands as before. Selftest passed 50 of 50 before any site was contacted; only the 500 new sites were checked.
+- **Batch 4 is site ids 1501 to 2000** (committed as 2c1a22e): 306 ScamSniffer, 117 MetaMask blocklist, 33 Tranco, 22 CoinGecko, 19 MetaMask allowlist, 3 DFPI lookalikes.
+- **Batch 4 statuses:** live 142, dns_failure 197, http_error 86, suspended 24, geo_blocked 16, challenge_blocked 13, timeout 7, tls_error 6, empty 6, parked 2, connection_error 1.
+- **Live sites per source after 2,000 checks** (live / checked, against the quota):
+  - `dfpi` 85 / 766, finished
+  - `scamsniffer` 180 / 765 (24%), quota 200, short 20
+  - `metamask_block` 24 / 239 (10%), quota 50, short 26
+  - `coingecko` 61 / 80, quota 60, **met**
+  - `tranco` 52 / 88, quota 50, **met**
+  - `metamask_allow` 31 / 48, quota 30, **met**
+  - `dfpi_lookalike` 11 / 14, quota 10, **met**
+  - Total 444 live: 289 from scam lists, 155 from legitimate lists.
+- All four legitimate sources are now full. The capture step takes only up to each quota, so the few extra live legitimate sites are simply not captured.
+- **Estimate, not a result:** the two open scam quotas need about 85 ScamSniffer and 260 blocklist checks, so one more batch of about 350, ending near 2,350 of the 4,000 checks.
+
+## 2026-11-15 23:44 · H+? · RESULT: Stage A1 runbook steps 2 and 3, batch 5 sampled and checked
+With the user's go-ahead. Selftest passed 50 of 50 before any site was contacted; only the 184 new sites were checked.
+- **Batch 5 is site ids 2001 to 2184** (committed as 69744d3): 80 ScamSniffer, 104 MetaMask blocklist. Smaller than 500 because the sampler asks for (live sites still needed) × (checks allowed per live site, 4 for both sources) and the legitimate sources were full.
+- **Batch 5 statuses:** live 43, dns_failure 74, http_error 35, suspended 15, challenge_blocked 7, empty 3, timeout 3, tls_error 2, connection_error 1, parked 1.
+- **Live sites per source after 2,184 checks** (live / checked, against the quota):
+  - `dfpi` 85 / 766, finished
+  - `scamsniffer` 203 / 845, quota 200, **met**
+  - `metamask_block` 44 / 343, quota 50, short 6
+  - `coingecko` 61 / 80, `tranco` 52 / 88, `metamask_allow` 31 / 48, `dfpi_lookalike` 11 / 14: all **met**
+  - Total 487 live. Capped at each quota, **479 sites are eligible for capture** (`sample --capture-ids`), under the 500-capture cap.
+- The blocklist did better than its 10% average this batch (20 of 104, 19%), so it ended 6 short instead of the roughly 16 I predicted.
+- [limit] Stopping here would leave the MetaMask blocklist at 44 of 50. One more small batch (24 checks at 4 per site) would likely find only 2 to 5.
+
+## 2026-11-16 14:13 · H+? · PROBLEM + DECISION [arch]: capture crashed twice on the dataset; capture-only now survives a browser crash
+Runbook step 4 (capture of the 479 live sites, with the user's go-ahead) hit a roadblock. This entry records what happened, what I got wrong, and the fix the user asked for.
+- **Attempt 0 (12:20):** Docker Desktop had stopped overnight, so `make capture` failed at the build step in under a second. No site contacted. Restarted Docker.
+- **Attempt 1 (12:21 to 12:34):** selftest 50/50, then 137 sites captured and 342 failed. 341 of the failures are `TargetClosedError: Browser.new_context: Target page, context or browser has been closed`, all within a second of each other about 488 s in; one is a site timeout. Results kept as `runs/dataset-v1/capture-attempt1.jsonl`.
+- **Attempt 2 (13:07 to 13:13), the user chose "rerun the failed ones":** selftest 50/50, then 27 more captured and 315 failed the same way, about 332 s in. Kept as `capture-attempt2.jsonl`. Docker Desktop had stopped again before this attempt (at 13:07, after attempt 1 had finished, so it did not cause the crash; its logs do not say why).
+- **Why one crash failed hundreds of sites:** `run_capture_only` launched one browser for the whole run and had no recovery. `run_pipeline` has had "retry browser-loss sites in fresh isolated browsers" since October; the capture-only path never got it. Earlier capture-only runs were at most 160 sites and did not crash, so the gap never showed.
+- **My first explanation was wrong.** I told the user the container's 1 GB `/tmp` tmpfs was filling steadily with Playwright trace files. A check disproved that: a 45-site capture with a monitor printing `df /tmp` every 15 s read 0, 307, 257, 477, 178 MB, with container memory peaking at 2.1 GB of 4 GB. Usage comes in spikes and is freed as sites finish. (That check also captured its 45 sites with no errors; kept as `capture-attempt3.jsonl`.)
+- **Best current explanation, not proven:** both crashes came while the run was inside site ids 0947 to 1006, which are the batch 2 Tranco and CoinGecko sites (archive.org, telekom.net, musescore.org and the like). Six heavy mainstream pages loading at once is a far bigger spike than six small scam pages, so the browser probably ran past the 1 GB `/tmp` or the 4 GB memory limit. Which of the two is unknown: the container is removed when a run ends. [limit]
+- **The fix (user's choice over running the rest in hand-made chunks of 100):** in `run_capture_only`,
+  - sites go through in groups of `CAPTURE_GROUP_SIZE` = 50, each group in a fresh browser, so a crash costs at most the rest of one group;
+  - a site whose browser died under it (its error or its notes say the browser was closed) is tried once more, alone in a browser of its own, where it has the whole memory and `/tmp` budget; its row gets `retried_after_browser_loss`;
+  - `capture.jsonl` keeps the rows of sites the run did not touch, so a rerun no longer erases the record of the earlier sites.
+  - Six tests in `tests/test_capture_only.py` with a fake browser, written first and seen failing. `make check`: 793 passed. DESIGN §5.7 updated.
+- **Rejected [alt]:** a bigger `/tmp` (moves the limit, and tmpfs counts against the memory cap); turning tracing off for capture (drops saved evidence to work around a resource limit); retry without groups (each crash would still fail every remaining site first).
+- [future] Lower concurrency for sources known to be heavy (Tranco), or a per-context memory guard, would avoid the crash instead of recovering from it. Not done: recovery is enough for a 479-site run.
+- State now: 209 of the 479 sites are captured (137 + 27 + 45); 270 remain.
+
+## 2026-11-16 16:50 · H+? · RESULT + FINDING: capture finished with the fix, but a network DNS filter blocked 120 sites
+Runbook step 4, fourth capture run (14:13 to 16:49): the 280 sites still missing, with the grouped and retrying `run_capture_only` (fba96bd). Selftest 50/50 first. Step 4 is **not complete**; this entry says why.
+- **The fix worked.** One browser died again during the first pass. It cost 48 sites, not everything after it, and all 48 were retried alone ("retrying 48 browser-loss sites in fresh isolated browsers").
+- **Crash cause settled: memory.** The crawler container's `/sys/fs/cgroup/memory.events` read `oom 3, oom_kill 1` during this run: the kernel killed a process for passing the 4 GB limit. This replaces "1 GB /tmp or 4 GB memory, unknown" in the 2026-11-16 PROBLEM entry above.
+- **New problem, a frozen browser [limit]:** during the retries the browser for site 1975 (vidaextra.com) spun at full CPU and stopped answering. The run made no progress from about 15:38 to 16:46. The per-site timeout fired, but the code then waits without a time limit for that browser to close its page and itself. I killed that one Chromium process inside the container by hand (`kill -9`, the run's own child process) and the run went on. Not fixed in code. [future] A time limit on closing a context and a browser, abandoning one that does not answer.
+- **Finding: the Mac changed networks mid-day, and the new network filters DNS.** The liveness checks (2026-11-15 night) and the first two capture attempts ran on a network whose gateway is 192.168.0.1. From 19:10 UTC (14:10 local) the egress log shows 134 hostnames resolving to **208.91.112.55**, the address of Fortinet's "Secure DNS Service Portal" block page; the Mac's gateway is now 10.37.0.1 and its DNS server 10.1.1.10. That network answers lookups of domains it classes as malicious with its own block page.
+  - **120 dataset sites were blocked this way**: 116 failed in Chromium with `ERR_CERT_AUTHORITY_INVALID` (the block page's certificate does not match the site), and **4 saved the block page as if it were the site** (1081, 1602, 1814, 1868: page title "Fortinet Secure DNS Service Portal"). Those 4 snapshots are wrong evidence and must be recaptured before anything judges them.
+  - Hit hardest: ScamSniffer (88 of its 200) and the MetaMask blocklist (23 of 44), as a phishing filter would. Also 4 CoinGecko, 2 MetaMask allowlist and 1 Tranco site.
+  - The egress proxy, selftest and sandbox all behaved as designed; the filter sits outside the container, in the network's DNS. Selftest cannot see it: it checks what the container may reach, not whether answers are genuine.
+- **Where capture stands (479 sites):**
+  - 341 have a genuine saved landing page.
+  - 120 were blocked by the DNS filter (4 of them with a block page saved).
+  - 8 hit the per-site timeout (0969, 0971, 1399, 1460, 1693, 1942, 1975, 1979).
+  - 5 "Page crashed" in the renderer, 2 page-load timeouts, 1 TLS protocol error; 2 more loaded but saved no snapshot.
+  - By source, genuine or not: dfpi 83/85, scamsniffer 109/200, metamask_block 20/44, coingecko 52/60, tranco 45/50, metamask_allow 27/30, dfpi_lookalike 9/10.
+- Records kept in `runs/dataset-v1/` (gitignored): `capture-attempt1.jsonl` to `capture-attempt3.jsonl`, `capture-attempt4.log`, and the merged `capture.jsonl`.
+- **To decide with the user:** recapture the 120 blocked sites (and retry the timeouts and crashes) from the unfiltered network, and not run further visits from the filtered one. [limit] A day will have passed since the liveness check, so some of those sites will be gone.
+- [future] A check before a run that a known-good hostname does not resolve to a known block-page address, so a filtered network is caught before hundreds of sites are spent on it.
+
+## 2026-11-16 16:52 · H+? · DECISION: recapture the blocked sites from the home network
+The user's choice, over going on with the 341 genuine captures: the 138 sites without a genuine saved page (120 blocked by the DNS filter, 4 of them with a block page saved; 8 site timeouts; 10 crashes, load failures or empty saves) will be recaptured later from the home network (gateway 192.168.0.1). No site visits from the filtered network until then, and no paid step (classify, label) before capture is complete. The ids are in `runs/dataset-v1/recapture_ids.txt` (gitignored).
+- Rejected [alt]: continue with 341, which leaves ScamSniffer at 109 of 200.
+- Before that run: confirm the Mac's gateway is 192.168.0.1 and that no hostname in the egress log resolves to 208.91.112.55 afterwards.
+
+## 2026-11-29 19:13 · H+? · RESULT + FINDING: recapture of 138 sites; this home network's router filters DNS too
+With the user's go-ahead, `make capture` for the 138 ids in `runs/dataset-v1/recapture_ids.txt`. Selftest passed 50/50 first. The Mac was on a different home network from the earlier runs (gateway and DNS 192.168.4.1, not 192.168.0.1); the user confirmed it is a home network and I went ahead, with a filter check wider than the Fortinet address alone.
+- **Outcome for the 138:** 43 captured; **72 blocked by the router's DNS filter**; 11 domains gone (DNS failure: died since the 2026-11-15 liveness check); 8 site timeouts; 2 connection failures; 1 page-load timeout; 1 renderer crash. One browser died and its 3 sites were retried, as designed.
+- **How the filter works here:** the router answers lookups of domains it rates as dangerous with its own address. Inside the egress proxy container `governance-fluid.icu` and `clash.group` resolved to 192.168.4.1, while `example.com` resolved normally. The proxy then refused every such CONNECT (`TCP_DENIED/403 ERR_ACCESS_DENIED`, 109 log lines), because 192.168.0.0/16 is in its `blocked_dst` list. That rule exists to keep the crawler away from the home router, and it did exactly that: no block page was saved this time, unlike the Fortinet network.
+- Checks that came out clean: no lookup reached 208.91.112.55; no saved page title looks like a block page; no captured site was also refused by the proxy. The 4 sites that had saved the Fortinet page were all recaptured or failed cleanly, so no block page remains as evidence.
+- Filtered by source: ScamSniffer 53, MetaMask blocklist 16, MetaMask allowlist 2, CoinGecko 1. The 72 ids are in `runs/dataset-v1/router_filtered_ids.txt` (gitignored).
+- **Capture now: 384 of 479 sites have a genuine saved page.** By source: dfpi 85/85, scamsniffer 132/200, metamask_block 26/44, coingecko 56/60, tranco 48/50, metamask_allow 28/30, dfpi_lookalike 9/10.
+- [limit] Two different networks have now filtered the same kind of domain. A crawler that relies on whichever DNS the host's network hands out will meet this again; how to get the remaining 72 is for the user to decide.
+
+## 2026-11-29 19:44 · H+? · FINDING: pinning the proxy's DNS cannot work on this network; encrypted DNS does
+The user chose "pin the proxy's DNS to a public resolver" for the 72 router-filtered sites. Before changing anything I tested it from inside the egress proxy container, and it would not have worked:
+- **Plain DNS is intercepted.** `nslookup clash.group 1.1.1.1` and the same for `governance-fluid.icu` both returned 192.168.4.1, the router's own address, although the query was addressed to Cloudflare. The router captures every DNS request on port 53, whatever server it names, and answers it itself. `example.com` resolved normally. So `dns_nameservers 1.1.1.1` in squid.conf would change nothing here. No code was changed.
+- **Encrypted DNS gets through.** The same names looked up with DNS over HTTPS (`https://1.1.1.1/dns-query`, JSON API, via the container's wget) returned real Cloudflare addresses: clash.group 104.21.45.168 and 172.67.217.3; governance-fluid.icu 104.21.8.107 and 172.67.188.109. The router cannot read or rewrite a TLS connection.
+- **What that means for a fix:** Squid has no DNS-over-HTTPS client, so the proxy would need a small local DNS forwarder that speaks DoH upstream (for example dnscrypt-proxy), either inside the proxy image or as its own container, plus a selftest check that a lookup really goes that way. That is a new component on the egress path, so it goes back to the user before any code is written.
+
+## 2026-11-29 19:45 · H+? · DECISION: go on with the 384 captured sites; runbook step 4 closed
+The user's choice. Capture ends with **384 of 479** sites holding a genuine saved landing page: dfpi 85/85, scamsniffer 132/200, metamask_block 26/44, coingecko 56/60, tranco 48/50, metamask_allow 28/30, dfpi_lookalike 9/10. The other 95 stay in the manifest and are labelled `excluded` by the labeller at no cost (it makes no model call for a site with no snapshot).
+- Rejected [alt]: a DNS-over-HTTPS forwarder on the egress path (works on both filtering networks, but a new security component and a few hours of work); switching off the router's filter (that network owner's setting).
+- [limit] The scam side is smaller than planned: ScamSniffer is 68 short and the MetaMask blocklist 18 short, mostly because two networks' DNS filters blocked exactly those phishing domains. The blocked sites are not a random sample: they are the ones filter vendors already rate as malicious, which may skew the captured ScamSniffer sites toward newer or less known scams.
+- [future] A DNS-over-HTTPS forwarder for the egress proxy (LOG entry above), and a pre-run check that a known-blocked test name does not resolve to the host network's own address.
+- Next: runbook step 5, classify, the first paid step (cap $25; check the cost after the first 10 sites).

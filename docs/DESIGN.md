@@ -1149,6 +1149,7 @@ The navigation agent is developed and trialled against the local mock exchange (
 
 - **Concurrency:** `asyncio` with `Semaphore(concurrency)`. One browser process per worker, a new context per site. The triage stage runs at higher concurrency because it's just HTTP.
 - **Checkpointing:** append each finished `SiteResult` to `checkpoint.jsonl`; `--resume` skips completed `site_id`s.
+- **Capture-only runs (`make capture`, 2026-11-16):** sites go through in groups of 50, each group in a fresh browser, so a browser crash costs at most the rest of one group. A site whose browser died under it is tried once more, alone in a browser of its own, as `run` already did. A rerun of some sites keeps the other sites' rows in `capture.jsonl`. Before this, one browser served the whole run, and a crash on a run of heavy pages failed every later site (LOG 2026-11-16).
 - **Capture and classification are separate stages.** Every visit saves its evidence (screenshots, text, network bodies, agent trace). `make rescore` rebuilds classifications and `results.json` from that evidence without revisiting any site. Classifier tuning is fast and safe, evaluation stays stable even if sites change or go offline mid-project, and hand labels are made from the same evidence the classifier saw.
 - **Retries:** network errors retried with backoff (`tenacity`); LLM rate limits retried; a site never retries the agent loop more than once.
 - **Caching:** LLM responses cached by input hash, so re-running the pipeline after a code fix doesn't re-pay for unchanged sites.
